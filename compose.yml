@@ -1,0 +1,88 @@
+version: "3"
+
+volumes:
+  lldap_data:
+    driver: local
+  authelia_data:
+  redis_data:
+    driver: local
+  snappymail_data:  # Added for SnappyMail
+  caddy_data:       # Added for Caddy
+
+services:
+  lldap:
+    image: lldap/lldap:stable
+    ports:
+      - "3890:3890"
+      - "17170:17170"  # Web UI
+    volumes:
+      - "lldap_data:/data"
+    networks:
+      - authelia_network
+    environment:
+      - UID=1000
+      - GID=1000
+      - LLDAP_JWT_SECRET=d2f1c2e7b3a94f43bb4b4a25eaa90f84
+      - LLDAP_KEY_SEED=6b7e1f77ae29498d935fdeca30d17cb3
+      - LLDAP_LDAP_BASE_DN=dc=example,dc=com
+      - LLDAP_LDAP_USER_PASS=admin1234
+
+  authelia:
+    image: ghcr.io/authelia/authelia:4.39.4
+    container_name: authelia
+    depends_on:
+      - lldap
+      - redis
+    volumes:
+      - ./authelia/config:/config
+      - authelia_data:/var/lib/authelia
+    networks:
+      - authelia_network
+    environment:
+      - TZ=UTC
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: always
+    volumes:
+      - redis_data:/data
+    networks:
+      - authelia_network
+
+  # SnappyMail Service
+  snappymail:
+    image: djmaze/snappymail:latest
+    container_name: snappymail
+    restart: always
+    ports:
+      - "8888:8888"
+      - "9000:9000"  # Web UI
+    volumes:
+      - snappymail_data:/var/www/html/data
+    networks:
+      - authelia_network
+    environment:
+      - TZ=UTC
+      - SNAPPYMAIL_DEFAULT_DOMAIN=local.morselabs.net
+
+  # Caddy Service
+  caddy:
+    image: caddy:alpine
+    container_name: caddy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+    networks:
+      - authelia_network
+    depends_on:
+      - authelia
+      - snappymail
+
+networks:
+  authelia_network:
+    external: true

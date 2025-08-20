@@ -1,0 +1,45 @@
+{
+    email admin@local.morselabs.net
+    local_certs
+}
+
+# Authelia Service
+auth.local.morselabs.net {
+    reverse_proxy authelia:9091 {
+        transport http {
+            # no TLS, Authelia runs plain HTTP in docker
+        }
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Frame-Options "SAMEORIGIN"
+    }
+}
+
+# Authelia middleware
+(authelia_middleware) {
+    forward_auth http://authelia:9091 {
+        uri /api/verify
+        copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+        header_up X-Forwarded-Method {method}
+        header_up X-Forwarded-Proto https
+        header_up X-Forwarded-Host {host}
+        header_up X-Forwarded-Uri {uri}
+    }
+}
+
+# SnappyMail protected by Authelia
+mail.local.morselabs.net {
+    import authelia_middleware
+
+    # yaha error handling likhna hai
+    handle_errors {
+        @unauth expression {http.error.status_code} == 401
+        redir https://auth.local.morselabs.net/?rd={scheme}://{host}{uri}
+    }
+
+    reverse_proxy snappymail:8888 {
+        header_up Host {host}
+        header_up X-Real-IP {remote}
+    }
+}
